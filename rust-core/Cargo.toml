@@ -1,0 +1,43 @@
+[package]
+name = "orderflow-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Real-time market microstructure & order-flow analytics engine in Rust"
+
+[lib]
+name = "orderflow_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "orderflow-engine"
+path = "src/main.rs"
+
+[[bench]]
+name = "orderbook_bench"
+harness = false
+
+[dependencies]
+anyhow = "1"
+arrow-array = "53"
+arrow-schema = "53"
+axum = { version = "0.7", features = ["ws"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+parquet = { version = "53", default-features = false, features = ["arrow", "snap"] }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

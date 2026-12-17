@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OrderFlow Analytics — Real-Time Market Microstructure</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --border: #1e2736;
+      --text: #e2e8f0;
+      --muted: #8b9bb4;
+      --bid: #10b981;
+      --bid-bg: rgba(16, 185, 129, 0.16);
+      --ask: #ef4444;
+      --ask-bg: rgba(239, 68, 68, 0.16);
+      --accent: #38bdf8;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 14px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; }
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      text-transform: uppercase;
+      background: #1e293b;
+      color: var(--accent);
+      border: 1px solid #334155;
+    }
+    .pill.live { color: var(--bid); border-color: rgba(16,185,129,0.4); }
+    .pill.down { color: var(--ask); border-color: rgba(239,68,68,0.4); }
+    .top-kpis { display: flex; flex-wrap: wrap; gap: 18px; }
+    .kpi-label { color: var(--muted); font-size: 11px; display: block; }
+    .kpi-val { font-size: 14px; font-weight: 700; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 310px 1fr 290px;
+      gap: 14px;
+    }
+    @media (max-width: 1100px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Order Book */
+    .ob-header, .ob-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      text-align: right;
+      padding: 2px 6px;
+      position: relative;
+      font-variant-numeric: tabular-nums;
+    }
+    .ob-header { color: var(--muted); font-size: 11px; }
+    .ob-row .bar {
+      position: absolute;
+      top: 0; bottom: 0; right: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .ob-row span { position: relative; z-index: 1; }
+    .ob-ask .price { color: var(--ask); text-align: left; }
+    .ob-bid .price { color: var(--bid); text-align: left; }
+    .ob-spread {
+      text-align: center;
+      padding: 5px;
+      margin: 4px 0;
+      border-top: 1px dashed var(--border);
+      border-bottom: 1px dashed var(--border);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Charts & Signals */
+    .center-col { display: flex; flex-direction: column; gap: 14px; }
+    canvas { width: 100%; height: 210px; background: #0d111a; border-radius: 6px; border: 1px solid var(--border); }
+    .sig-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .sig-box {
+      background: #0d111a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+    }
+    .sig-box .val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+    .pos { color: var(--bid); }
+    .neg { color: var(--ask); }
+    .neu { color: var(--accent); }
+
+    /* Trades & Telemetry */
+    .trade-list { max-height: 280px; overflow-y: auto; }
+    .trade-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      padding: 2px 4px;
+      font-variant-numeric: tabular-nums;
+      border-bottom: 1px solid rgba(30,39,54,0.5);
+    }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0;
+      border-bottom: 1px solid rgba(30,39,54,0.5);
+    }
+    .stat-row span:first-child { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="symbol">BTC-USD</span>
+      <span class="pill" id="mode-pill">CONNECTING</span>
+      <span class="pill live" id="conn-pill">WS</span>
+    </div>
+    <div class="top-kpis">
+      <div><span class="kpi-label">MID PRICE</span><span class="kpi-val" id="kpi-mid">--</span></div>
+      <div><span class="kpi-label">MICRO PRICE</span><span class="kpi-val" id="kpi-micro">--</span></div>
+      <div><span class="kpi-label">SPREAD</span><span class="kpi-val" id="kpi-spread">--</span></div>
+      <div><span class="kpi-label">REALIZED VOL</span><span class="kpi-val" id="kpi-vol">--</span></div>
+      <div><span class="kpi-label">LATENCY p50 / p99</span><span class="kpi-val" id="kpi-lat">--</span></div>
+      <div><span class="kpi-label">THROUGHPUT</span><span class="kpi-val" id="kpi-rate">--</span></div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Left: L2 Order Book -->
+    <div class="card">
+      <h2><span>L2 Order Book</span><span>Top 10</span></h2>
+      <div class="ob-header"><span style="text-align:left">Price</span><span>Size</span><span>Cum</span></div>
+      <div id="ob-asks"></div>
+      <div class="ob-spread" id="ob-spread">Spread: -- bps</div>
+      <div id="ob-bids"></div>
+    </div>
+
+    <!-- Center: Charts & Microstructure Signals -->
+    <div class="center-col">
+      <div class="card">
+        <h2><span>Mid-Price (cyan) vs Micro-Price (amber)</span><span id="pts-count">0 ticks</span></h2>
+        <canvas id="priceChart" width="760" height="210"></canvas>
+      </div>
+      <div class="card">
+        <h2><span>Order Book Imbalance (L1 green / L5 cyan) &amp; VPIN (red)</span><span>[-1, +1]</span></h2>
+        <canvas id="signalChart" width="760" height="190"></canvas>
+      </div>
+      <div class="card">
+        <h2><span>Live Microstructure Signals</span><span>Streaming</span></h2>
+        <div class="sig-grid">
+          <div class="sig-box"><span class="kpi-label">OBI (L1)</span><div class="val" id="sig-obi1">--</div></div>
+          <div class="sig-box"><span class="kpi-label">OBI (L5)</span><div class="val" id="sig-obi5">--</div></div>
+          <div class="sig-box"><span class="kpi-label">OBI (L10)</span><div class="val" id="sig-obi10">--</div></div>
+          <div class="sig-box"><span class="kpi-label">OFI (Rolling)</span><div class="val" id="sig-ofi">--</div></div>
+          <div class="sig-box"><span class="kpi-label">TFI (Trades)</span><div class="val" id="sig-tfi">--</div></div>
+          <div class="sig-box"><span class="kpi-label">VPIN (Toxicity)</span><div class="val" id="sig-vpin">--</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Time & Sales + Engine Health -->
+    <div class="center-col">
+      <div class="card">
+        <h2><span>Recent Trades</span><span>Tape</span></h2>
+        <div class="ob-header"><span style="text-align:left">Price</span><span>Size</span><span>Side</span></div>
+        <div class="trade-list" id="trades"></div>
+      </div>
+      <div class="card">
+        <h2><span>Engine &amp; Feed Health</span><span>Rust Core</span></h2>
+        <div id="health-stats"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MAX_PTS = 160;
+    const history = { mid: [], micro: [], obi1: [], obi5: [], vpin: [] };
+
+    const fmt = (n, d = 2) => (n === undefined || n === null || Number.isNaN(n)) ? '--' : Number(n).toFixed(d);
+    const clsSign = (n) => n > 0.0001 ? 'pos' : (n < -0.0001 ? 'neg' : 'neu');
+
+    function drawSeries(canvasId, seriesList, fixedBounds = null) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const allVals = seriesList.flatMap(s => s.data);
+      if (allVals.length < 2) return;
+
+      let min = fixedBounds ? fixedBounds[0] : Math.min(...allVals);
+      let max = fixedBounds ? fixedBounds[1] : Math.max(...allVals);
+      if (max - min < 1e-9) { max += 1; min -= 1; }
+      const pad = 16;
+
+      // Grid lines
+      ctx.strokeStyle = '#1e2736';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = pad + (H - 2 * pad) * (i / 4);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+
+      // Labels
+      ctx.fillStyle = '#8b9bb4';
+      ctx.font = '11px monospace';
+      ctx.fillText(max.toFixed(2), 6, pad + 10);
+      ctx.fillText(min.toFixed(2), 6, H - pad - 4);
+
+      for (const s of seriesList) {
+        if (s.data.length < 2) continue;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width || 1.8;
+        ctx.beginPath();
+        s.data.forEach((v, i) => {
+          const x = (i / (MAX_PTS - 1)) * (W - 10) + 5;
+          const y = H - pad - ((v - min) / (max - min)) * (H - 2 * pad);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+    }
+
+    function renderBook(bids, asks, spreadBps) {
+      const askEl = document.getElementById('ob-asks');
+      const bidEl = document.getElementById('ob-bids');
+      document.getElementById('ob-spread').textContent = `Spread: ${fmt(spreadBps, 2)} bps`;
+
+      const maxCum = Math.max(
+        bids.reduce((a, b) => a + b.size, 0),
+        asks.reduce((a, b) => a + b.size, 0),
+        1e-6
+      );
+
+      let cumA = 0;
+      const askRows = asks.map(l => { cumA += l.size; return { ...l, cum: cumA }; }).reverse();
+      askEl.innerHTML = askRows.map(l => `
+        <div class="ob-row ob-ask">
+          <div class="bar" style="width:${(l.cum / maxCum * 100).toFixed(1)}%;background:var(--ask-bg)"></div>
+          <span class="price">${fmt(l.price, 2)}</span>
+          <span>${fmt(l.size, 3)}</span>
+          <span>${fmt(l.cum, 3)}</span>
+        </div>`).join('');
+
+      let cumB = 0;
+      bidEl.innerHTML = bids.map(l => {
+        cumB += l.size;
+        return `
+        <div class="ob-row ob-bid">
+          <div class="bar" style="width:${(cumB / maxCum * 100).toFixed(1)}%;background:var(--bid-bg)"></div>
+          <span class="price">${fmt(l.price, 2)}</span>
+          <span>${fmt(l.size, 3)}</span>
+          <span>${fmt(cumB, 3)}</span>
+        </div>`;
+      }).join('');
+    }
+
+    function handlePayload(p) {
+      const s = p.signal;
+      document.getElementById('symbol').textContent = s.symbol;
+      document.getElementById('mode-pill').textContent = p.health.mode;
+      document.getElementById('kpi-mid').textContent = fmt(s.mid_price, 2);
+      document.getElementById('kpi-micro').textContent = fmt(s.micro_price, 2);
+      document.getElementById('kpi-spread').textContent = `${fmt(s.spread_bps, 2)} bps`;
+      document.getElementById('kpi-vol').textContent = `${fmt(s.realized_vol_bps, 2)} bps`;
+      document.getElementById('kpi-lat').textContent = `${fmt(p.latency.p50_us, 1)} / ${fmt(p.latency.p99_us, 1)} µs`;
+      document.getElementById('kpi-rate').textContent = `${fmt(p.health.msgs_per_sec, 1)} msg/s`;
+
+      const setSig = (id, val, d = 3) => {
+        const el = document.getElementById(id);
+        el.textContent = fmt(val, d);
+        el.className = `val ${clsSign(val)}`;
+      };
+      setSig('sig-obi1', s.obi_l1);
+      setSig('sig-obi5', s.obi_l5);
+      setSig('sig-obi10', s.obi_l10);
+      setSig('sig-ofi', s.ofi, 2);
+      setSig('sig-tfi', s.tfi);
+      const vpinEl = document.getElementById('sig-vpin');
+      vpinEl.textContent = fmt(s.vpin, 3);
+      vpinEl.className = `val ${s.vpin > 0.6 ? 'neg' : 'neu'}`;
+
+      renderBook(p.bids, p.asks, s.spread_bps);
+
+      document.getElementById('trades').innerHTML = (p.recent_trades || []).slice(0, 18).map(t => `
+        <div class="trade-row">
+          <span class="${t.side === 'buy' ? 'pos' : 'neg'}">${fmt(t.price, 2)}</span>
+          <span style="text-align:right">${fmt(t.size, 4)}</span>
+          <span style="text-align:right" class="${t.side === 'buy' ? 'pos' : 'neg'}">${t.side.toUpperCase()}</span>
+        </div>`).join('');
+
+      document.getElementById('health-stats').innerHTML = [
+        ['Messages', p.health.messages_processed],
+        ['L2 Updates', p.health.l2_updates],
+        ['Trades', p.health.trades],
+        ['Sequence Gaps', p.health.sequence_gaps],
+        ['Crossed Books', p.health.crossed_books],
+        ['Reconnects', p.health.reconnects],
+        ['Mean Latency', `${fmt(p.latency.mean_us, 2)} µs`],
+        ['Max Latency', `${fmt(p.latency.max_us, 2)} µs`],
+      ].map(([k, v]) => `<div class="stat-row"><span>${k}</span><span>${v}</span></div>`).join('');
+
+      history.mid.push(s.mid_price);
+      history.micro.push(s.micro_price);
+      history.obi1.push(s.obi_l1);
+      history.obi5.push(s.obi_l5);
+      history.vpin.push(s.vpin);
+      for (const k of Object.keys(history)) {
+        if (history[k].length > MAX_PTS) history[k].shift();
+      }
+      document.getElementById('pts-count').textContent = `${history.mid.length} ticks`;
+
+      drawSeries('priceChart', [
+        { data: history.mid, color: '#38bdf8', width: 2 },
+        { data: history.micro, color: '#f59e0b', width: 1.4 }
+      ]);
+      drawSeries('signalChart', [
+        { data: history.obi1, color: '#10b981', width: 1.5 },
+        { data: history.obi5, color: '#38bdf8', width: 1.8 },
+        { data: history.vpin, color: '#ef4444', width: 1.5 }
+      ], [-1, 1]);
+    }
+
+    function connect() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+      const pill = document.getElementById('conn-pill');
+      ws.onopen = () => { pill.textContent = 'CONNECTED'; pill.className = 'pill live'; };
+      ws.onmessage = (e) => handlePayload(JSON.parse(e.data));
+      ws.onclose = () => {
+        pill.textContent = 'RECONNECTING';
+        pill.className = 'pill down';
+        setTimeout(connect, 1000);
+      };
+    }
+    connect();
+  </script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# Rust
+/rust-core/target/
+/rust-core/Cargo.lock
+
+# Python
+/python/.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Runtime data & outputs
+/data/
+*.parquet
+*.ndjson
+*.duckdb
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
