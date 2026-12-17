@@ -56,9 +56,11 @@ make bench
 
 - `rust-core/src/book.rs` — Fixed-point `BTreeMap<i64, f64>` L2 order book with sequence-gap and crossed-book detection.
 - `rust-core/src/signals.rs` — O(1) rolling updates for OFI, TFI, VPIN, and realized volatility.
+- `rust-core/src/strategy.rs` — Real-time VPIN-gated paper-trading simulator (inventory, realized/unrealized PnL, max drawdown, win rate, defensive flattening on toxic flow).
 - `rust-core/src/feed/coinbase.rs` — Async Coinbase Advanced Trade WebSocket client with exponential-backoff reconnect.
 - `rust-core/src/feed/replay.rs` — Deterministic NDJSON tick replay + correlated synthetic microstructure generator.
 - `rust-core/src/storage.rs` — Snappy-compressed Arrow/Parquet batched writer + NDJSON tick recorder.
-- `rust-core/src/server.rs` & `web/index.html` — Axum WebSocket server & live order-book/signal terminal.
+- `rust-core/src/server.rs` & `web/index.html` — Axum WebSocket server & live order-book/signal/PnL terminal.
+- `python/preview_server.py` — Zero-dependency Python 3.9+ preview server (`make run-preview`) for instant local dashboard demos.
 - `python/src/orderflow_research/` — DuckDB + Polars loader, IC/quantile evaluator, and taker backtester.
 - `python/notebooks/signal_evaluation.ipynb` — Interactive Jupyter research notebook.

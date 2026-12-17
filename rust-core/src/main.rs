@@ -15,6 +15,7 @@ use orderflow_engine::metrics::MetricsTracker;
 use orderflow_engine::server::{run_server, AppState};
 use orderflow_engine::signals::SignalEngine;
 use orderflow_engine::storage::{NdjsonTickRecorder, ParquetSignalWriter};
+use orderflow_engine::strategy::MicrostructureStrategy;
 use orderflow_engine::types::{DashboardPayload, MarketEvent, TradeRecord};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -128,6 +129,7 @@ async fn main() -> Result<()> {
 
     let mut book = OrderBook::new(args.symbol.clone());
     let mut signals = SignalEngine::default_crypto();
+    let mut strategy = MicrostructureStrategy::default_btc();
     let mut metrics = MetricsTracker::new(mode_label, 2000);
     let mut parquet_writer = ParquetSignalWriter::new(&args.output, &args.symbol, args.batch_size)?;
     let mut tick_recorder = if args.record_ticks {
@@ -208,6 +210,7 @@ async fn main() -> Result<()> {
 
                         if book_changed {
                             if let Some(snap) = signals.on_book_update(&book, ts_ms, elapsed_us) {
+                                let strat_stats = strategy.on_signal(&snap);
                                 parquet_writer.push(snap.clone())?;
 
                                 if args.port > 0 && last_broadcast.elapsed() >= broadcast_interval {
@@ -220,6 +223,7 @@ async fn main() -> Result<()> {
                                         recent_trades: recent_trades.iter().rev().cloned().collect(),
                                         latency: metrics.latency_summary(),
                                         health: metrics.feed_health(book.sequence_gaps, book.crossed_count),
+                                        strategy: strat_stats,
                                     };
                                     if let Ok(json) = serde_json::to_string(&payload) {
                                         let _ = broadcast_tx.send(json);

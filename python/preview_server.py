@@ -142,6 +142,88 @@ class SignalEngine:
         }
 
 
+class MicrostructureStrategy:
+    def __init__(self):
+        self.obi_threshold = 0.28
+        self.vpin_cutoff = 0.68
+        self.max_inventory = 0.05
+        self.order_size = 0.01
+        self.fee_bps = 0.5
+        self.inventory = 0.0
+        self.avg_entry_price = 0.0
+        self.realized_pnl_usd = 0.0
+        self.peak_pnl_usd = 0.0
+        self.max_drawdown_usd = 0.0
+        self.trades = 0
+        self.winning_trades = 0
+        self.vpin_blocks = 0
+        self.last_trade_ms = 0
+        self.cooldown_ms = 400
+
+    def _fill(self, qty: float, price: float, ts_ms: int):
+        if abs(qty) < 1e-12:
+            return
+        fee = abs(qty) * price * (self.fee_bps / 10_000.0)
+        self.realized_pnl_usd -= fee
+        self.last_trade_ms = ts_ms
+        if abs(self.inventory) > 1e-12 and (self.inventory > 0) != (qty > 0):
+            close_qty = min(abs(self.inventory), abs(qty))
+            sign = 1.0 if self.inventory > 0 else -1.0
+            trade_pnl = close_qty * (price - self.avg_entry_price) * sign
+            self.realized_pnl_usd += trade_pnl
+            self.trades += 1
+            if trade_pnl > fee:
+                self.winning_trades += 1
+            new_inv = self.inventory + qty
+            if abs(new_inv) < 1e-12:
+                self.inventory = 0.0
+                self.avg_entry_price = 0.0
+            elif (new_inv > 0) != (self.inventory > 0):
+                self.inventory = new_inv
+                self.avg_entry_price = price
+            else:
+                self.inventory = new_inv
+        else:
+            prev_notional = abs(self.inventory) * self.avg_entry_price
+            self.inventory += qty
+            self.avg_entry_price = (prev_notional + abs(qty) * price) / abs(self.inventory)
+
+    def on_signal(self, snap: dict) -> dict:
+        vpin_gated = snap["vpin"] >= self.vpin_cutoff
+        composite = 0.65 * snap["obi_l5"] + 0.35 * math.tanh(snap["ofi"] / 10.0)
+        ts_ms = snap["timestamp_ms"]
+
+        if ts_ms - self.last_trade_ms >= self.cooldown_ms:
+            if vpin_gated:
+                if abs(composite) >= self.obi_threshold:
+                    self.vpin_blocks += 1
+                if self.inventory > 1e-9:
+                    self._fill(-self.inventory, snap["best_bid"], ts_ms)
+                elif self.inventory < -1e-9:
+                    self._fill(-self.inventory, snap["best_ask"], ts_ms)
+            elif composite >= self.obi_threshold and self.inventory + self.order_size <= self.max_inventory + 1e-9:
+                self._fill(self.order_size, snap["best_ask"], ts_ms)
+            elif composite <= -self.obi_threshold and self.inventory - self.order_size >= -self.max_inventory - 1e-9:
+                self._fill(-self.order_size, snap["best_bid"], ts_ms)
+
+        unrealized = self.inventory * (snap["mid_price"] - self.avg_entry_price) if abs(self.inventory) > 1e-9 else 0.0
+        total_pnl = self.realized_pnl_usd + unrealized
+        self.peak_pnl_usd = max(self.peak_pnl_usd, total_pnl)
+        self.max_drawdown_usd = max(self.max_drawdown_usd, self.peak_pnl_usd - total_pnl)
+        return {
+            "inventory": self.inventory,
+            "avg_entry_price": self.avg_entry_price,
+            "realized_pnl_usd": self.realized_pnl_usd,
+            "unrealized_pnl_usd": unrealized,
+            "total_pnl_usd": total_pnl,
+            "max_drawdown_usd": self.max_drawdown_usd,
+            "trades": self.trades,
+            "win_rate": (self.winning_trades / self.trades) if self.trades > 0 else 0.0,
+            "vpin_gated": vpin_gated,
+            "vpin_blocks": self.vpin_blocks,
+        }
+
+
 def encode_ws_text(text: str) -> bytes:
     payload = text.encode("utf-8")
     n = len(payload)
@@ -233,6 +315,7 @@ class PreviewServer:
         rng = random.Random(42)
         book = OrderBook(self.symbol)
         signals = SignalEngine()
+        strategy = MicrostructureStrategy()
         mid = 95_000.0
         tick = 0.5
         alpha = 0.0
@@ -287,6 +370,7 @@ class PreviewServer:
             lat_win.append(lat_us)
             snap = signals.on_book_update(book, ts_ms, lat_us)
             if snap:
+                strat_stats = strategy.on_signal(snap)
                 s_lat = sorted(lat_win)
                 n = len(s_lat)
                 pct = lambda p: s_lat[min(n - 1, round(p * (n - 1)))]
@@ -316,6 +400,7 @@ class PreviewServer:
                         "crossed_books": 0,
                         "msgs_per_sec": msgs / elapsed,
                     },
+                    "strategy": strat_stats,
                 }
                 self.latest_json = json.dumps(payload)
                 frame = encode_ws_text(self.latest_json)

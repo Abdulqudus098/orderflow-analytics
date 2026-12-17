@@ -126,6 +126,20 @@ pub struct FeedHealth {
     pub msgs_per_sec: f64,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StrategyStats {
+    pub inventory: f64,
+    pub avg_entry_price: f64,
+    pub realized_pnl_usd: f64,
+    pub unrealized_pnl_usd: f64,
+    pub total_pnl_usd: f64,
+    pub max_drawdown_usd: f64,
+    pub trades: u64,
+    pub win_rate: f64,
+    pub vpin_gated: bool,
+    pub vpin_blocks: u64,
+}
+
 /// Payload broadcast over WebSocket to the live browser dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DashboardPayload {
@@ -135,4 +149,5 @@ pub struct DashboardPayload {
     pub recent_trades: Vec<TradeRecord>,
     pub latency: LatencySummary,
     pub health: FeedHealth,
+    pub strategy: StrategyStats,
 }

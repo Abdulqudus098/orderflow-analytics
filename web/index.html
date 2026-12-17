@@ -210,6 +210,10 @@
         <h2><span>Engine &amp; Feed Health</span><span>Rust Core</span></h2>
         <div id="health-stats"></div>
       </div>
+      <div class="card">
+        <h2><span>Paper Strategy (VPIN-Gated)</span><span class="pill live" id="vpin-shield">ACTIVE</span></h2>
+        <div id="strategy-stats"></div>
+      </div>
     </div>
   </div>
 
@@ -340,6 +344,23 @@
         ['Mean Latency', `${fmt(p.latency.mean_us, 2)} µs`],
         ['Max Latency', `${fmt(p.latency.max_us, 2)} µs`],
       ].map(([k, v]) => `<div class="stat-row"><span>${k}</span><span>${v}</span></div>`).join('');
+
+      if (p.strategy) {
+        const st = p.strategy;
+        const shield = document.getElementById('vpin-shield');
+        shield.textContent = st.vpin_gated ? 'VPIN GATED' : 'ACTIVE';
+        shield.className = `pill ${st.vpin_gated ? 'down' : 'live'}`;
+        document.getElementById('strategy-stats').innerHTML = [
+          ['Inventory', `${fmt(st.inventory, 4)} BTC`],
+          ['Total PnL', `<span class="${clsSign(st.total_pnl_usd)}">$${fmt(st.total_pnl_usd, 2)}</span>`],
+          ['Realized PnL', `$${fmt(st.realized_pnl_usd, 2)}`],
+          ['Unrealized PnL', `$${fmt(st.unrealized_pnl_usd, 2)}`],
+          ['Max Drawdown', `$${fmt(st.max_drawdown_usd, 2)}`],
+          ['Closed Trades', st.trades],
+          ['Win Rate', `${fmt(st.win_rate * 100, 1)}%`],
+          ['VPIN Blocks', st.vpin_blocks],
+        ].map(([k, v]) => `<div class="stat-row"><span>${k}</span><span>${v}</span></div>`).join('');
+      }
 
       history.mid.push(s.mid_price);
       history.micro.push(s.micro_price);
